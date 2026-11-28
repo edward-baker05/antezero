@@ -304,8 +304,9 @@ pub(crate) fn check(g: &Game, a: Action) -> Result<(), ActionError> {
 			check_move(&g.areas.hand.cards, from, to)
 		}
 		A::SortHand(_) => {
-			if !matches!(g.flow.phase, Phase::Round | Phase::Pack) || g.areas.hand.cards.is_empty()
-			{
+			// The sort buttons are part of `G.buttons`, which every pack
+			// state removes: only a round has them.
+			if g.flow.phase != Phase::Round || g.areas.hand.cards.is_empty() {
 				return Err(ActionError::WrongPhase);
 			}
 			Ok(())

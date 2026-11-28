@@ -355,7 +355,8 @@ fn base_ops(g: &Game, lay: &Layout, options: OpOptions, out: &mut Vec<Op>) {
 		Phase::Pack => pack_ops(g, lay, out),
 		Phase::RoundEval => out.push(Op::simple(OpKind::CashOut)),
 	}
-	// Reordering the hand (in rounds, and in packs opened with it drawn).
+	// Reordering the hand: moves in rounds, and in packs opened with it
+	// drawn; sorts only in rounds (a pack removes the sort buttons).
 	let can_reorder = g.flow.rearranges < options.max_rearranges;
 	if can_reorder && matches!(g.flow.phase, Phase::Round | Phase::Pack) && nh >= 2 {
 		let hand = &g.areas.hand;
@@ -364,7 +365,7 @@ fn base_ops(g: &Game, lay: &Layout, options: OpOptions, out: &mut Vec<Op>) {
 			(HandSort::Rank, OpKind::SortRank),
 			(HandSort::Suit, OpKind::SortSuit),
 		] {
-			if !(null && hand.order == order) {
+			if g.flow.phase == Phase::Round && !(null && hand.order == order) {
 				out.push(Op::simple(kind));
 			}
 		}

@@ -359,7 +359,7 @@ fn joker_targets_show_before_the_joker_is_owned() {
 }
 
 #[test]
-fn hand_can_be_reordered_in_packs() {
+fn hand_can_be_moved_but_not_sorted_in_packs() {
 	let mut buf = ObsBuf::new();
 	let mut ops = Vec::new();
 	let mut packs = 0;
@@ -376,14 +376,15 @@ fn hand_can_be_reordered_in_packs() {
 					},
 					&mut ops,
 				);
-				for k in [
-					obs::OpKind::SortRank,
-					obs::OpKind::SortSuit,
-					obs::OpKind::MoveHand,
-				] {
+				assert!(
+					ops.iter().any(|o| o.kind == obs::OpKind::MoveHand),
+					"no hand move in a pack with the hand drawn"
+				);
+				// A pack removes the sort buttons.
+				for k in [obs::OpKind::SortRank, obs::OpKind::SortSuit] {
 					assert!(
-						ops.iter().any(|o| o.kind == k),
-						"op {k:?} missing in a pack with the hand drawn"
+						ops.iter().all(|o| o.kind != k),
+						"op {k:?} offered in a pack"
 					);
 				}
 				packs += 1;
