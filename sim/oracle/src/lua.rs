@@ -1,9 +1,9 @@
-//! The Lua 5.1 C API of the game's `lua51.dll`, loaded at runtime.
+//! The Lua 5.1 C API of the game's `lua51.dll` (on Windows) or of a native
+//! `LuaJIT` 2.0.5 shared library (on Linux), loaded at runtime.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
-use std::os::windows::ffi::OsStrExt;
 use std::path::{self, Path};
-use std::{iter, mem, ptr, slice};
+use std::{mem, slice};
 
 /// A `lua_State`, only ever behind a pointer.
 #[repr(C)]
@@ -11,7 +11,7 @@ struct LuaState {
 	_opaque: [u8; 0],
 }
 
-/// A loaded module (`HMODULE`), only ever behind a pointer.
+/// A loaded module (`HMODULE`, or a `dlopen` handle), only ever behind a pointer.
 #[repr(C)]
 struct ModuleHandle {
 	_opaque: [u8; 0],
@@ -24,14 +24,121 @@ const LUA_TSTRING: c_int = 4;
 /// Name of the chunks passed to `luaL_loadbuffer` (shown in errors).
 const CHUNK: &CStr = c"=oracle";
 
-#[link(name = "kernel32")]
-unsafe extern "system" {
-	fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut ModuleHandle;
-	fn GetProcAddress(module: *mut ModuleHandle, name: *const c_char) -> *mut c_void;
-	fn FreeLibrary(module: *mut ModuleHandle) -> c_int;
-	fn GetLastError() -> u32;
+#[cfg(windows)]
+mod dl {
+	use std::ffi::{c_char, c_int, c_void};
+	use std::os::windows::ffi::OsStrExt;
+	use std::path::Path;
+	use std::{iter, ptr};
+
+	use super::ModuleHandle;
+
+	#[link(name = "kernel32")]
+	unsafe extern "system" {
+		fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut ModuleHandle;
+		fn GetProcAddress(module: *mut ModuleHandle, name: *const c_char) -> *mut c_void;
+		fn FreeLibrary(module: *mut ModuleHandle) -> c_int;
+		fn GetLastError() -> u32;
+	}
+	const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
+
+	/// A loaded library, released on drop.
+	#[derive(Debug)]
+	pub struct Module(*mut ModuleHandle);
+
+	impl Module {
+		/// Loads the library at `path`, an absolute path.
+		pub fn open(path: &Path) -> Result<Module, String> {
+			let wide: Vec<u16> = path.as_os_str().encode_wide().chain(iter::once(0)).collect();
+			// SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the
+			// call, and the reserved file handle is null as required.
+			let handle = unsafe {
+				LoadLibraryExW(wide.as_ptr(), ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH)
+			};
+			if handle.is_null() {
+				// SAFETY: `GetLastError` has no preconditions.
+				let code = unsafe { GetLastError() };
+				return Err(format!("could not load {} (error {code})", path.display()));
+			}
+			Ok(Module(handle))
+		}
+
+		/// The address of `name` (NUL-terminated), or null.
+		pub fn sym(&self, name: &[u8]) -> *mut c_void {
+			// SAFETY: `self.0` is a loaded module and `name` is NUL-terminated.
+			unsafe { GetProcAddress(self.0, name.as_ptr().cast::<c_char>()) }
+		}
+	}
+
+	impl Drop for Module {
+		fn drop(&mut self) {
+			// SAFETY: `self.0` is the handle `LoadLibraryExW` returned, released only here.
+			unsafe { FreeLibrary(self.0) };
+		}
+	}
 }
-const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x0000_0008;
+
+/// On Linux the oracle loads a native `LuaJIT` 2.0.5 shared library, the
+/// version the game's `lua51.dll` is (e.g. `libluajit-5.1.so.2.0.5` built
+/// from the 2.0.5 release commit).
+#[cfg(unix)]
+mod dl {
+	use std::ffi::{CStr, CString, c_char, c_int, c_void};
+	use std::os::unix::ffi::OsStrExt;
+	use std::path::Path;
+
+	use super::ModuleHandle;
+
+	#[link(name = "dl")]
+	unsafe extern "C" {
+		fn dlopen(name: *const c_char, flags: c_int) -> *mut ModuleHandle;
+		fn dlsym(module: *mut ModuleHandle, name: *const c_char) -> *mut c_void;
+		fn dlclose(module: *mut ModuleHandle) -> c_int;
+		fn dlerror() -> *const c_char;
+	}
+	const RTLD_NOW: c_int = 2;
+
+	/// A loaded library, released on drop.
+	#[derive(Debug)]
+	pub struct Module(*mut ModuleHandle);
+
+	impl Module {
+		/// Loads the library at `path`, an absolute path.
+		pub fn open(path: &Path) -> Result<Module, String> {
+			let name = CString::new(path.as_os_str().as_bytes())
+				.map_err(|_| format!("{}: NUL in path", path.display()))?;
+			// SAFETY: `name` is a NUL-terminated path that outlives the call.
+			let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
+			if handle.is_null() {
+				// SAFETY: `dlerror` returns null or a NUL-terminated message.
+				let why = unsafe { dlerror() };
+				let why = if why.is_null() {
+					"unknown error".into()
+				} else {
+					// SAFETY: non-null and NUL-terminated, as checked above.
+					unsafe { CStr::from_ptr(why) }.to_string_lossy().into_owned()
+				};
+				return Err(format!("could not load {}: {why}", path.display()));
+			}
+			Ok(Module(handle))
+		}
+
+		/// The address of `name` (NUL-terminated), or null.
+		pub fn sym(&self, name: &[u8]) -> *mut c_void {
+			// SAFETY: `self.0` is a loaded library and `name` is NUL-terminated.
+			unsafe { dlsym(self.0, name.as_ptr().cast::<c_char>()) }
+		}
+	}
+
+	impl Drop for Module {
+		fn drop(&mut self) {
+			// SAFETY: `self.0` is the handle `dlopen` returned, released only here.
+			unsafe { dlclose(self.0) };
+		}
+	}
+}
+
+use dl::Module;
 
 #[derive(Debug)]
 struct Api {
@@ -45,16 +152,6 @@ struct Api {
 	get_field: unsafe extern "C" fn(*mut LuaState, c_int, *const c_char),
 	push_lstring: unsafe extern "C" fn(*mut LuaState, *const c_char, usize),
 	close: unsafe extern "C" fn(*mut LuaState),
-}
-
-#[derive(Debug)]
-struct Module(*mut ModuleHandle);
-
-impl Drop for Module {
-	fn drop(&mut self) {
-		// SAFETY: `self.0` is the handle `LoadLibraryExW` returned, released only here.
-		unsafe { FreeLibrary(self.0) };
-	}
 }
 
 /// A Lua state of the game's `LuaJIT`. Fields drop in order: the state is
@@ -78,28 +175,10 @@ impl State {
 	pub fn new(dll: &Path) -> Result<State, String> {
 		// `LOAD_WITH_ALTERED_SEARCH_PATH` is undefined for a relative path.
 		let dll = path::absolute(dll).map_err(|e| format!("{}: {e}", dll.display()))?;
-		let wide: Vec<u16> = dll.as_os_str().encode_wide().chain(iter::once(0)).collect();
-		// SAFETY: `wide` is a NUL-terminated UTF-16 path that outlives the
-		// call, and the reserved file handle is null as required.
-		let handle = unsafe {
-			LoadLibraryExW(
-				wide.as_ptr(),
-				ptr::null_mut(),
-				LOAD_WITH_ALTERED_SEARCH_PATH,
-			)
-		};
-		if handle.is_null() {
-			// SAFETY: `GetLastError` has no preconditions.
-			let code = unsafe { GetLastError() };
-			return Err(format!("could not load {} (error {code})", dll.display()));
-		}
-		let module = Module(handle);
+		let module = Module::open(&dll)?;
 		macro_rules! sym {
 			($name:literal : $ty:ty) => {{
-				// SAFETY: `module.0` is a loaded module and the name is a NUL-terminated literal.
-				let p = unsafe {
-					GetProcAddress(module.0, concat!($name, "\0").as_ptr().cast::<c_char>())
-				};
+				let p = module.sym(concat!($name, "\0").as_bytes());
 				if p.is_null() {
 					return Err(format!("missing symbol {}", $name));
 				}

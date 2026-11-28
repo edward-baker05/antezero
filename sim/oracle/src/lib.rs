@@ -14,7 +14,8 @@
 //! counter) exactly as the simulator does, so this oracle cannot check that
 //! tie-break on its own.
 //!
-//! Windows-only (the DLL is a Windows binary). Locations can be overridden
+//! On Windows it loads the game's `lua51.dll`; on Linux a native `LuaJIT` 2.0.5
+//! shared library (`libluajit-5.1.so.2.0.5`, the same version). Locations can be overridden
 //! with `BALATRO_LUA51` (path to `lua51.dll`) and `BALATRO_SRC` (directory
 //! with the extracted game scripts).
 
@@ -23,9 +24,9 @@ pub mod command;
 pub mod difftest;
 pub mod dumpcheck;
 pub mod fingerprint;
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 mod lua;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, unix)))]
 #[path = "lua_unavailable.rs"]
 mod lua;
 mod oracle;

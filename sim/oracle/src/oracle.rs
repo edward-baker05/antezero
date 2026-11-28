@@ -30,7 +30,7 @@ fn lua_dir() -> PathBuf {
 /// Whether the bare `LuaJIT` state can be created on this machine.
 #[must_use]
 pub fn dll_available() -> bool {
-	cfg!(windows) && default_dll().exists()
+	cfg!(any(windows, unix)) && default_dll().exists()
 }
 
 /// Whether the full game harness can run on this machine.
