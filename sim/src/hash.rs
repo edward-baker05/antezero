@@ -9,13 +9,26 @@
 //!
 //! Left out, because no later action reads them:
 //! * `rng.trace`: the diagnostic timeline.
-//! * `PseudoRandom::draws`: a counter nothing reads.
-//! * `Flow::rearranges`: observation only, per its doc comment.
+//! * `PseudoRandom::draws`: a counter nothing reads (the observation only
+//!   takes differences of it).
+//! * `Flow::rearranges`: observation only, per its doc comment. Note that
+//!   [`obs::ops`](crate::obs::ops) reads it to decide whether to offer
+//!   reorders, so a consumer of those ops (the network prior) sees different
+//!   candidate sets from two states this hash merges. `step`'s futures are
+//!   the same.
 //! * the event timers: `begin_action` resets them, and `G.ACC` is 0 at every
 //!   decision point.
 //!
 //! The event queue is included. It is empty at a decision point, so only
 //! its length goes in then; events still queued go in by their `Debug` text.
+//!
+//! Derived joker values (the Steel and Stone tallies, Swashbuckler and the
+//! like) are hashed as stored. The game refreshes them every frame, the
+//! simulator on demand ([`Game::update_derived`]), so two states with the
+//! same [`canon::from_sim`](crate::canon::from_sim) (which refreshes first)
+//! can hash differently if one is stale. That splits a transposition, it
+//! never merges two different states. Call `update_derived` before hashing
+//! to get one hash per canonical state.
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -24,8 +37,9 @@ use crate::areas::{Areas, Hand, Limit, Limits};
 use crate::card::{Ability, AnyCard, Card, CardCore, PlayingCard, Sticker};
 use crate::data::ALL_BLINDS;
 use crate::game::{
-	Blind, BlindSelect, Flow, Game, HandLevel, HandLevels, History, Modifiers, OpenPack,
-	OrbitalChoices, PackSlot, PackState, Round, Run, Setup, Shop, StartingParams, Tag, Tags,
+	Blind, BlindSelect, Flow, Game, HandLevel, HandLevels, History, IdolCard, MailRank, Modifiers,
+	OpenPack, OrbitalChoices, PackSlot, PackState, Round, Run, Setup, Shop, SkipTags,
+	StartingParams, Tag, Tags,
 };
 
 /// Marks `None` of an `Option<f64>`: a NaN [`Mix::float`] never writes.
@@ -601,8 +615,15 @@ fn round(h: &mut Mix, r: &Round) {
 		temp_handsize,
 		bonus_next_hands,
 		bonus_discards,
-		idol_card,
-		mail_rank,
+		idol_card: IdolCard {
+			rank: idol_rank,
+			suit: idol_suit,
+			id: idol_id,
+		},
+		mail_rank: MailRank {
+			rank: mail_rank_rank,
+			id: mail_id,
+		},
 		ancient_suit,
 		castle_suit,
 		most_played_hand,
@@ -610,11 +631,11 @@ fn round(h: &mut Mix, r: &Round) {
 		last_blind_boss,
 	} = r;
 	let mut p = Pack::default();
-	p.byte(Some(idol_card.rank as u8));
-	p.byte(Some(idol_card.suit as u8));
-	p.byte(idol_card.id.map(|r| r as u8));
-	p.byte(Some(mail_rank.rank as u8));
-	p.byte(mail_rank.id.map(|r| r as u8));
+	p.byte(Some(*idol_rank as u8));
+	p.byte(Some(*idol_suit as u8));
+	p.byte(idol_id.map(|r| r as u8));
+	p.byte(Some(*mail_rank_rank as u8));
+	p.byte(mail_id.map(|r| r as u8));
 	p.byte(Some(*ancient_suit as u8));
 	p.byte(Some(*castle_suit as u8));
 	p.flag(*facing_blind);
@@ -665,7 +686,10 @@ fn blind_select(h: &mut Mix, b: &BlindSelect) {
 	let BlindSelect {
 		states,
 		boss,
-		skip_tags,
+		skip_tags: SkipTags {
+			small: skip_small,
+			big: skip_big,
+		},
 		boss_rerolled,
 		selected,
 		on_deck,
@@ -676,8 +700,8 @@ fn blind_select(h: &mut Mix, b: &BlindSelect) {
 		p.byte(Some(*s as u8));
 	}
 	p.byte(Some(*boss as u8));
-	p.byte(skip_tags.small.map(|t| t as u8));
-	p.byte(skip_tags.big.map(|t| t as u8));
+	p.byte(skip_small.map(|t| t as u8));
+	p.byte(skip_big.map(|t| t as u8));
 	p.flag(*boss_rerolled);
 	p.byte(selected.map(|k| k as u8));
 	p.byte(on_deck.map(|s| s as u8));
@@ -723,7 +747,8 @@ fn shop(h: &mut Mix, s: &Shop) {
 		match slot {
 			PackSlot::Unrolled => p.byte(Some(0)),
 			PackSlot::Offered(b) => p.byte(Some(1 + *b as u8)),
-			PackSlot::Opened => p.byte(Some(255)),
+			// `byte` stores one more than it is given, so 254 fills the byte.
+			PackSlot::Opened => p.byte(Some(254)),
 		}
 	}
 	h.word(p.word);

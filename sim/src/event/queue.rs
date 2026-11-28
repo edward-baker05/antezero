@@ -289,8 +289,21 @@ impl EventQueue {
 	/// its `Debug` text (the queue is empty at a decision point). The timers
 	/// are left out: `begin_action` resets them.
 	pub(crate) fn hash_into(&self, h: &mut Mix) {
-		h.word(self.queue.len() as u64);
-		for q in &self.queue {
+		let EventQueue {
+			queue,
+			// Counts the unblockable events of `queue`.
+			unblockable: _,
+			// Timers: `begin_action` resets `total`, `frames` and
+			// `on_table` at every action, and `acc` is 0 and `acc_state`
+			// is overwritten before it is read, at every decision point.
+			total: _,
+			frames: _,
+			on_table: _,
+			acc: _,
+			acc_state: _,
+		} = self;
+		h.word(queue.len() as u64);
+		for q in queue {
 			write!(h, "{q:?}").expect("hashing does not fail");
 		}
 	}

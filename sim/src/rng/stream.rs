@@ -305,9 +305,21 @@ impl PseudoRandom {
 	/// the streams were created in, so each stream is mixed on its own and
 	/// the results are summed.
 	pub(crate) fn hash_into(&self, h: &mut Mix) {
-		h.write(self.seed.as_bytes());
+		let PseudoRandom {
+			seed,
+			// Both follow from the seed.
+			hashed_seed: _,
+			// The streams in `slots` are counted by the sum below.
+			len: _,
+			slots,
+			// A counter nothing reads.
+			draws: _,
+			// The diagnostic timeline.
+			trace: _,
+		} = self;
+		h.write(seed.as_bytes());
 		let mut sum = 0u64;
-		for slot in &self.slots {
+		for slot in slots {
 			if let Some(hash) = slot.hash {
 				sum = sum.wrapping_add(pair(hash.get(), float_bits(slot.state)));
 			}
