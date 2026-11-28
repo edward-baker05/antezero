@@ -146,7 +146,9 @@ fn cards_list(m: CardMask) -> String {
 	format!("{{{}}}", v.join(","))
 }
 
-fn action_to_lua(a: Action) -> String {
+/// The Lua table literal `H.act` takes for `a`, such as `{type='buy', index=1}`.
+#[must_use]
+pub fn action_table_lua(a: Action) -> String {
 	use Action as A;
 	let body = match a {
 		A::SelectBlind => "type='select_blind'".to_string(),
@@ -185,7 +187,11 @@ fn action_to_lua(a: Action) -> String {
 		),
 		A::SkipPack => "type='skip_pack'".to_string(),
 	};
-	format!("H.act({{{body}}})")
+	format!("{{{body}}}")
+}
+
+fn action_to_lua(a: Action) -> String {
+	format!("H.act({})", action_table_lua(a))
 }
 
 fn edition_to_lua(e: Option<Edition>) -> String {
@@ -224,5 +230,28 @@ fn inject_to_lua(i: Inject) -> String {
 		),
 		Inject::Dollars(d) => format!("H.inject({{kind='dollars', amount={d}}})"),
 		Inject::Voucher(v) => format!("H.inject({{kind='voucher', key='{}'}})", v.key()),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn action_table_matches_act_body() {
+		assert_eq!(
+			action_table_lua(Action::BuyShopCard(0)),
+			"{type='buy', index=1}"
+		);
+		assert_eq!(
+			action_table_lua(Action::Play(CardMask::from_bits(0b101))),
+			format!(
+				"{{type='play', cards={}}}",
+				cards_list(CardMask::from_bits(0b101))
+			)
+		);
+		for a in [Action::Reroll, Action::SellJoker(2), Action::SkipPack] {
+			assert_eq!(action_to_lua(a), format!("H.act({})", action_table_lua(a)));
+		}
 	}
 }
