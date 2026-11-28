@@ -22,6 +22,7 @@ mod event;
 mod flow;
 pub mod game;
 pub mod hand_eval;
+mod hash;
 pub mod inject;
 mod joker;
 pub mod json;

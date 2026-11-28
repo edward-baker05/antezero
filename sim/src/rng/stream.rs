@@ -1,11 +1,13 @@
 //! Named `pseudoseed` stream table ([`PseudoRandom`]) and allocation-free
 //! stream keys ([`Key`]).
 
+use std::hash::Hasher;
 use std::num::NonZeroU64;
 use std::{fmt, mem, str};
 
 use super::lua::{FNV_OFFSET_BASIS, LuaRandom, fnv1a, lua_mod, pseudohash, round13};
 use super::trace::Trace;
+use crate::hash::{Mix, float_bits, pair};
 use crate::num;
 
 /// A small, allocation-free byte buffer used to build stream keys such as
@@ -296,6 +298,21 @@ impl PseudoRandom {
 				.expect("every stream registers its name when it is created");
 			Some((name, slot.state))
 		})
+	}
+
+	/// Feeds the seed and every stream's state into `h` (the draw counter
+	/// and the trace are left out). The table's layout depends on the order
+	/// the streams were created in, so each stream is mixed on its own and
+	/// the results are summed.
+	pub(crate) fn hash_into(&self, h: &mut Mix) {
+		h.write(self.seed.as_bytes());
+		let mut sum = 0u64;
+		for slot in &self.slots {
+			if let Some(hash) = slot.hash {
+				sum = sum.wrapping_add(pair(hash.get(), float_bits(slot.state)));
+			}
+		}
+		h.word(sum);
 	}
 
 	/// The run's seed.

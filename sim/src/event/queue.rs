@@ -1,11 +1,13 @@
 //! `G.E_MANAGER`'s base FIFO queue, trigger/blocking flags, and frame timers.
 
 use std::collections::VecDeque;
+use std::fmt::Write;
 use std::sync::OnceLock;
 
 use super::kind::{Draw, Event};
 use crate::data::Edition;
 use crate::game::State;
+use crate::hash::Mix;
 
 /// Game speed (`G.SETTINGS.GAMESPEED`) the timing model assumes (the
 /// game's default).
@@ -281,6 +283,16 @@ impl EventQueue {
 		self.barrier(Trigger::After(0.5 * dt));
 		self.barrier(Trigger::Ease(dt));
 		self.barrier(Trigger::After(1.05 * dt));
+	}
+
+	/// Feeds the queue into `h`: its length, and each event still queued by
+	/// its `Debug` text (the queue is empty at a decision point). The timers
+	/// are left out: `begin_action` resets them.
+	pub(crate) fn hash_into(&self, h: &mut Mix) {
+		h.word(self.queue.len() as u64);
+		for q in &self.queue {
+			write!(h, "{q:?}").expect("hashing does not fail");
+		}
 	}
 
 	/// Earliest `TOTAL` at which a waiting event can progress.

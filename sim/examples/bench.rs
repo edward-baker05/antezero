@@ -146,6 +146,43 @@ fn time_basics(g: &Game, buf: &mut Vec<Action>) {
 	}
 }
 
+/// `Game::state_hash` on `g`.
+fn time_hash(g: &Game, what: &str) {
+	let n = 1_000_000;
+	let start = Instant::now();
+	for _ in 0..n {
+		black_box(black_box(g).state_hash());
+	}
+	println!("hash   : {:.0} ns ({what})", us_per(start, n) * 1e3);
+}
+
+/// A game played until the last state of ante `ante` (or its end): the
+/// best-scoring play in a round, a random action elsewhere. Its RNG has
+/// many streams, as a late search state's does.
+fn late_state(seed: u64, ante: i32, buf: &mut Vec<Action>) -> Game {
+	let mut g = Game::new_run(&format!("L{seed}"), Back::Red, Stake::White);
+	let mut x = Xorshift::new(seed.wrapping_mul(SEED_MIX));
+	let mut last = g.clone();
+	while !g.is_terminal() && g.run.ante < ante {
+		last.clone_from(&g);
+		g.legal_actions(buf);
+		let play = if g.flow.phase == Phase::Round {
+			buf.iter()
+				.filter_map(|&a| match a {
+					Action::Play(m) => Some((g.clone().preview_play(m).ok()?, a)),
+					_ => None,
+				})
+				.max_by(|a, b| a.0.total_cmp(&b.0))
+				.map(|(_, a)| a)
+		} else {
+			None
+		};
+		let a = play.unwrap_or_else(|| buf[x.below(buf.len())]);
+		g.step(a).expect("a legal action steps");
+	}
+	if g.is_terminal() { last } else { g }
+}
+
 /// `g` with five jokers that make every play chance-dependent.
 fn with_jokers(mut g: Game) -> Game {
 	for joker in [
@@ -235,6 +272,20 @@ fn main() {
 		})
 		.collect();
 	let jokered = with_jokers(g.clone());
+	time_hash(&g, "first hand drawn, no jokers");
+	time_hash(&jokered, "first hand drawn, 5 jokers");
+	let late = (1..=40)
+		.map(|seed| late_state(seed, 4, &mut buf))
+		.max_by_key(|g| g.rng.stream_count())
+		.expect("there are seeds");
+	time_hash(
+		&late,
+		&format!(
+			"ante {}, {} RNG streams",
+			late.run.ante,
+			late.rng.stream_count()
+		),
+	);
 	time_top_plays(&g, &format!("{} legal plays, no jokers", plays.len()));
 	time_top_plays(
 		&jokered,

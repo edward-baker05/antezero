@@ -22,7 +22,7 @@ pub use crate::run::{
 	History, Modifiers, OrbitalChoices, Run, Setup, Stake, StartingParams, Tag, Tags,
 };
 pub use crate::shop::{BOOSTER_SLOTS, OpenPack, PackSlot, PackState, Shop};
-use crate::{round, run};
+use crate::{hash, round, run};
 
 /// Decision points exposed to the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -322,6 +322,18 @@ impl Game {
 	pub fn to_dump(&mut self) -> Json {
 		self.update_derived();
 		dump::write(self)
+	}
+
+	/// A 64-bit hash of the whole game: every field a later action can read,
+	/// every RNG stream included, so two games with equal hashes play out
+	/// alike under the same actions. Reads the structs directly, with no
+	/// allocation unless events are still queued.
+	///
+	/// What it leaves out (the timeline, the draw counter, the reorder count
+	/// and the event timers) is listed in the `hash` module's docs.
+	#[must_use]
+	pub fn state_hash(&self) -> u64 {
+		hash::state_hash(self)
 	}
 
 	/// Checks an action without applying it.
