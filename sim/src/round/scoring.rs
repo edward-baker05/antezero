@@ -57,7 +57,21 @@ impl Derived {
 /// See [`Game::update_derived`].
 pub(crate) fn update_derived(areas: &mut Areas, skips: f64) {
 	let mut d = Derived::default();
-	for c in areas.playing_cards() {
+	// The playing-card tallies feed only these jokers, owned or offered.
+	let tallied = |c: &Card| {
+		matches!(
+			c.kind,
+			Kind::Joker(Joker::DriversLicense | Joker::SteelJoker | Joker::Cloud9 | Joker::Stone)
+		)
+	};
+	let needs_tallies = areas.jokers.iter().any(tallied)
+		|| areas
+			.shop_jokers
+			.iter()
+			.chain(areas.pack_cards.iter())
+			.filter_map(AnyCard::as_card)
+			.any(tallied);
+	for c in areas.playing_cards().filter(|_| needs_tallies) {
 		match c.enhancement {
 			Enhancement::Steel => d.steel += 1.0,
 			Enhancement::Stone => d.stone += 1.0,

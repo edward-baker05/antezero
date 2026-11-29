@@ -320,7 +320,7 @@ fn ankh_copy(g: &mut Game, chosen: u32) {
 fn cryptid(g: &mut Game, source: u32) {
 	if let Some(si) = position_of(&g.areas.hand.cards, source) {
 		for _ in 0..2 {
-			let original = g.areas.hand.cards[si].clone();
+			let original = g.areas.hand.cards[si];
 			let mut c = flow::copy_playing_card(&mut g.areas, g.shop.discount_percent, original);
 			card::add_to_deck(g, &mut c);
 			g.areas.hand.cards.push(c);
@@ -454,7 +454,7 @@ fn gift_edition(
 /// `copy_card(other, new_card)` from the `si`-th hand card into the `ti`-th
 /// (Death).
 fn copy_into(areas: &mut Areas, discount_percent: f64, si: usize, ti: usize) {
-	let mut c = areas.hand.cards[si].clone();
+	let mut c = areas.hand.cards[si];
 	let t = &areas.hand.cards[ti];
 	c.core.id = t.core.id;
 	c.orig_suit = t.orig_suit;

@@ -22,7 +22,7 @@ pub enum SuitTest {
 }
 
 /// A playing card.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayingCard {
 	pub core: CardCore,
 	/// The base suit and rank (`card.base`).

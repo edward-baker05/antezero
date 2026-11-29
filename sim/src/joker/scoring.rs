@@ -176,7 +176,7 @@ fn joker_before(g: &mut Game, call: Call<'_>) -> Option<Effect> {
 			Some(ease_and_pay(&mut g.run, &mut g.events, 4.0))
 		}
 		J::Dna if g.round.hands_played == 0.0 && g.areas.play.len() == 1 => {
-			let original = g.areas.play[0].clone();
+			let original = g.areas.play[0];
 			let mut c = flow::copy_playing_card(&mut g.areas, g.shop.discount_percent, original);
 			card::add_to_deck(g, &mut c);
 			g.areas.hand.cards.push(c);
